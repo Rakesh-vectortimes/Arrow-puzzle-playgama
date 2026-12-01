@@ -2,9 +2,10 @@ import { Scene, type GameObjects, type Input } from 'phaser';
 import { playSfx } from '../audio';
 import { BLUE, EASY, FONT, HARD, LOCKED, SHELL, SHELL_INK, SHELL_MUTED, WHITE, css } from '../feel';
 import { difficultyForId, totalLevels } from '../level';
+import { applyClipMask, clearClipMask } from '../mask';
 import { progress } from '../progress';
 import { dp, layoutFrame, safeTop } from '../screen';
-import { navBar, navHeight } from '../widgets';
+import { navBar, navHeight, uiText } from '../widgets';
 
 interface Spot {
     id: number;
@@ -64,13 +65,13 @@ export class LevelsScene extends Scene {
         const frontier = Math.min(progress.highest, total);
         this.navH = navHeight();
         const headerY = safeTop() + dp(frame.short ? 16 : 28);
-        this.ui.add(this.add.text(width / 2, headerY, 'Levels', {
+        this.ui.add(uiText(this, width / 2, headerY, 'Levels', {
             fontFamily: FONT,
             fontSize: `${dp(frame.short ? 20 : cssW < 700 ? 22 : 26)}px`,
             color: css(SHELL_INK),
             fontStyle: 'bold',
         }).setOrigin(0.5));
-        this.ui.add(this.add.text(width / 2, headerY + dp(frame.short ? 22 : 26), `${progress.totalStars} stars · level ${frontier} unlocked`, {
+        this.ui.add(uiText(this, width / 2, headerY + dp(frame.short ? 22 : 26), `${progress.totalStars} stars · level ${frontier} unlocked`, {
             fontFamily: FONT,
             fontSize: `${dp(13)}px`,
             color: css(SHELL_MUTED),
@@ -92,7 +93,7 @@ export class LevelsScene extends Scene {
         this.scrollRoot.add(gfx);
         for (let start = 1; start <= total; start += 10) {
             const end = Math.min(start + 9, total);
-            this.scrollRoot.add(this.add.text(side, y, `${start}–${end}`, {
+            this.scrollRoot.add(uiText(this, side, y, `${start}–${end}`, {
                 fontFamily: FONT,
                 fontSize: `${dp(14)}px`,
                 color: css(SHELL_MUTED),
@@ -122,7 +123,7 @@ export class LevelsScene extends Scene {
                     gfx.strokeCircle(cx, cy, radius + dp(3));
                 }
                 if (!unlocked) drawLock(gfx, cx, cy - radius * 0.22, radius * 0.92);
-                const number = this.add.text(cx, cy + (unlocked ? (progress.starsFor(id) > 0 ? -dp(6) : 0) : radius * 0.42), String(id), {
+                const number = uiText(this, cx, cy + (unlocked ? (progress.starsFor(id) > 0 ? -dp(6) : 0) : radius * 0.42), String(id), {
                     fontFamily: FONT,
                     fontSize: `${dp(id >= 100 ? 13 : unlocked ? 16 : 12)}px`,
                     color: unlocked ? '#ffffff' : css(SHELL_INK),
@@ -131,7 +132,7 @@ export class LevelsScene extends Scene {
                 this.scrollRoot.add(number);
                 const stars = progress.starsFor(id);
                 if (stars > 0) {
-                    this.scrollRoot.add(this.add.text(cx, cy + dp(12), '★'.repeat(stars), {
+                    this.scrollRoot.add(uiText(this, cx, cy + dp(12), '★'.repeat(stars), {
                         fontFamily: FONT,
                         fontSize: `${dp(10)}px`,
                         color: '#ffe082',
@@ -148,12 +149,13 @@ export class LevelsScene extends Scene {
             this.scroll = Math.max(0, Math.min(this.maxScroll, current.y - viewH * 0.35));
         }
         this.scrollRoot.setPosition(0, top - this.scroll);
+        clearClipMask(this.scrollRoot);
         this.maskGfx?.destroy();
         const mask = this.make.graphics({ x: 0, y: 0 });
         this.maskGfx = mask;
         mask.fillStyle(0xffffff);
         mask.fillRect(0, top, width, viewH);
-        this.scrollRoot.setMask(mask.createGeometryMask());
+        applyClipMask(this.game.renderer.type, this.scrollRoot, mask);
         navBar(this, this.ui, 'levels', width, height);
     }
 
@@ -223,7 +225,7 @@ export class LevelsScene extends Scene {
         const panel = this.add.graphics();
         panel.fillStyle(0x1b2433, 1);
         panel.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, dp(18));
-        const label = this.add.text(0, 0, message, {
+        const label = uiText(this, 0, 0, message, {
             fontFamily: FONT,
             fontSize: `${dp(15)}px`,
             color: '#ffffff',

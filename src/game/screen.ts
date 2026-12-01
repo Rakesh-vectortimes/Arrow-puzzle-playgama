@@ -14,10 +14,14 @@ export function dp(cssPixels: number): number {
 }
 
 function viewportCss(): { cssW: number; cssH: number } {
-    const box = document.getElementById('game-container')?.getBoundingClientRect();
     const view = window.visualViewport;
-    const cssW = box && box.width > 1 ? box.width : (view?.width ?? window.innerWidth);
-    const cssH = box && box.height > 1 ? box.height : (view?.height ?? window.innerHeight);
+    const winW = Math.max(window.innerWidth || 0, view?.width ?? 0, document.documentElement?.clientWidth ?? 0);
+    const winH = Math.max(window.innerHeight || 0, view?.height ?? 0, document.documentElement?.clientHeight ?? 0);
+    const box = document.getElementById('game-container')?.getBoundingClientRect();
+    // Prefer the largest signal so a Phaser-shrunk parent cannot lock a portrait letterbox
+    // inside a square (or any other) host viewport.
+    const cssW = Math.max(winW, box?.width ?? 0);
+    const cssH = Math.max(winH, box?.height ?? 0);
     return {
         cssW: Math.max(1, Math.round(cssW)),
         cssH: Math.max(1, Math.round(cssH)),
@@ -100,22 +104,37 @@ let fitting = false;
 /** Size the canvas for the current screen and keep pointer coordinates aligned. */
 export function fitGame(game: Game): void {
     if (fitting) return;
+    const canvas = game.canvas;
+    if (!canvas || !game.scale) return;
     fitting = true;
     try {
         refreshInsets();
         const { cssW, cssH } = viewportCss();
         const size = viewportSize();
         game.scale.resize(size.width, size.height);
-        const canvas = game.canvas;
-        // Integer CSS pixels keep the backing store at an exact device-pixel multiple.
-        canvas.style.width = `${cssW}px`;
-        canvas.style.height = `${cssH}px`;
+        // Full-bleed CSS — never leave letterboxed gaps in square/landscape hosts.
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        canvas.style.margin = '0';
+        canvas.style.left = '0';
+        canvas.style.top = '0';
+        const parent = canvas.parentElement;
+        if (parent) {
+            parent.style.width = '100%';
+            parent.style.height = '100%';
+            parent.style.margin = '0';
+        }
         game.scale.updateBounds();
         const bounds = canvas.getBoundingClientRect();
+        // Fall back to the CSS viewport if the canvas has not laid out yet.
+        const displayW = bounds.width > 1 ? bounds.width : cssW;
+        const displayH = bounds.height > 1 ? bounds.height : cssH;
         game.scale.displayScale.set(
-            bounds.width > 0 ? size.width / bounds.width : 1,
-            bounds.height > 0 ? size.height / bounds.height : 1,
+            displayW > 0 ? size.width / displayW : 1,
+            displayH > 0 ? size.height / displayH : 1,
         );
+    } catch (err) {
+        console.warn('[screen] fitGame failed', err);
     } finally {
         fitting = false;
     }

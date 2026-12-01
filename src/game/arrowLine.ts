@@ -9,11 +9,16 @@ import {
     REBOUND_OVERSHOOT,
 } from './feel';
 import {
+    aabbIntersects,
+    boundsOfPoints,
     circleHitsPolyline,
     normalize,
     polylineLength,
+    rayCorridorBounds,
+    rayHitsThickPolyline,
     sub,
     trimPolylineFromStart,
+    type Rect,
     type Vec,
 } from './geom';
 import type { Piece } from './level';
@@ -36,6 +41,8 @@ export class ArrowLine {
     readonly id: string;
     readonly originPoints: Vec[];
     readonly travelDirection: Vec;
+    readonly originLength: number;
+    readonly originBounds: Rect;
 
     motion: LineMotion = 'idle';
     consumed = 0;
@@ -60,6 +67,8 @@ export class ArrowLine {
         this.id = id;
         this.originPoints = origin;
         this.travelDirection = travelDirection;
+        this.originLength = polylineLength(origin);
+        this.originBounds = boundsOfPoints(origin);
     }
 
     static fromPiece(piece: Piece): ArrowLine {
@@ -68,10 +77,6 @@ export class ArrowLine {
             ? normalize(sub(origin[origin.length - 1], origin[origin.length - 2]), { x: 1, y: 0 })
             : { x: 1, y: 0 };
         return new ArrowLine(piece.id, origin, travel);
-    }
-
-    get originLength(): number {
-        return polylineLength(this.originPoints);
     }
 
     private get bodyOffset(): number {
@@ -202,7 +207,7 @@ export function pointsFromPiece(piece: Piece): Vec[] {
 }
 
 const COLLISION_RADIUS = HEAD_RADIUS + BODY_RADIUS;
-const SAMPLE_STEP = 0.04;
+const EXIT_STEP = COLLISION_RADIUS * 0.5;
 
 export function firstBlockAlongPath(
     line: ArrowLine,
@@ -214,30 +219,70 @@ export function firstBlockAlongPath(
     if (limit < 1e-6) return null;
     const start = line.head;
     const direction = line.travelDirection;
-    const blockers = others.filter((other) => other.id !== line.id && !other.isGone && other.points.length >= 2);
-    const resting = new Set<string>();
-    for (const other of blockers) {
-        if (circleHitsPolyline(start, COLLISION_RADIUS, other.points)) resting.add(other.id);
-    }
+    const corridor = rayCorridorBounds(start, direction, limit, COLLISION_RADIUS);
+    let best: PathHit | null = null;
 
+    for (const other of others) {
+        if (other.id === line.id || other.isGone) continue;
+        const pts = other.points;
+        if (pts.length < 2) continue;
+        if (!aabbIntersects(corridor, {
+            left: other.originBounds.left - COLLISION_RADIUS,
+            right: other.originBounds.right + COLLISION_RADIUS,
+            top: other.originBounds.top - COLLISION_RADIUS,
+            bottom: other.originBounds.bottom + COLLISION_RADIUS,
+        })) {
+            continue;
+        }
+
+        const initiallyOverlapping = circleHitsPolyline(start, COLLISION_RADIUS, pts);
+        let from = 0;
+        if (initiallyOverlapping) {
+            from = advancePastOverlap(start, direction, limit, pts);
+            if (from >= limit - 1e-9) continue;
+        }
+
+        const localStart = {
+            x: start.x + direction.x * from,
+            y: start.y + direction.y * from,
+        };
+        const hit = rayHitsThickPolyline(
+            localStart,
+            direction,
+            limit - from,
+            pts,
+            COLLISION_RADIUS,
+        );
+        if (hit === null) continue;
+        const distance = from + hit;
+        if (best === null || distance < best.distance) {
+            best = { blockerId: other.id, distance };
+        }
+    }
+    return best;
+}
+
+/** Walk along the ray until the moving head is clear of the polyline. */
+function advancePastOverlap(
+    start: Vec,
+    direction: Vec,
+    limit: number,
+    points: Vec[],
+): number {
     let traveled = 0;
-    while (traveled < limit - 1e-6) {
-        const remaining = limit - traveled;
-        traveled += remaining < SAMPLE_STEP ? remaining : SAMPLE_STEP;
+    while (traveled < limit - 1e-9) {
+        const step = Math.min(EXIT_STEP, limit - traveled);
+        traveled += step;
         const center = {
             x: start.x + direction.x * traveled,
             y: start.y + direction.y * traveled,
         };
-        for (const other of blockers) {
-            const hitting = circleHitsPolyline(center, COLLISION_RADIUS, other.points);
-            if (hitting) {
-                if (!resting.has(other.id)) return { blockerId: other.id, distance: traveled };
-            } else {
-                resting.delete(other.id);
-            }
+        if (!circleHitsPolyline(center, COLLISION_RADIUS, points)) {
+            // Nudge slightly further so the exact re-entry search starts in free space.
+            return Math.min(limit, traveled + 1e-4);
         }
     }
-    return null;
+    return limit;
 }
 
 export function canClearWithoutCollision(line: ArrowLine, others: ArrowLine[]): boolean {

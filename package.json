@@ -5,13 +5,21 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite --config vite/config.dev.mjs",
-    "build": "vite build --config vite/config.prod.mjs"
+    "build": "vite build --config vite/config.prod.mjs",
+    "zip": "node scripts/zip.mjs",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "verify": "node scripts/verify.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "playwright": "^1.65.0",
     "typescript": "~5.7.2",
-    "vite": "^6.3.1"
+    "vite": "^6.3.1",
+    "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@playgama/bridge": "^2.4.1",
     "phaser": "4.0.0",
     "terser": "^5.39.0"
   }

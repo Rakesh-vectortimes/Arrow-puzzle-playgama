@@ -1,15 +1,17 @@
 import { setPlatformMuted, setPlatformPaused } from './audio';
-import { useRemoteStore } from './progress';
+import { flushFromHostPause } from '../platform/save';
 
-const SAVE_KEY = 'arrow-puzzle-web-v1';
+const INIT_TIMEOUT_MS = 3000;
 
 interface PlaygamaBridge {
     initialize: () => Promise<void> | void;
+    isInitialized?: boolean;
     EVENT_NAME?: {
         PAUSE_STATE_CHANGED?: string;
         AUDIO_STATE_CHANGED?: string;
     };
     platform?: {
+        id?: string;
         sendMessage: (name: string, data?: object) => Promise<unknown> | void;
         isAudioEnabled?: boolean;
         isPaused?: boolean;
@@ -28,18 +30,15 @@ interface PlaygamaBridge {
 declare global {
     interface Window {
         bridge?: PlaygamaBridge;
+        __gameReadySent?: boolean;
+        __bridgeReady?: Promise<unknown>;
     }
 }
 
 let ready = false;
-let announced = false;
 
 /** Platform language. The game stays English; this is read so the host can see we asked. */
 export let platformLanguage = 'en';
-
-function bridge(): PlaygamaBridge | undefined {
-    return window.bridge;
-}
 
 function settle<T>(value: T | Promise<T> | void): void {
     if (value && typeof (value as Promise<T>).then === 'function') {
@@ -49,60 +48,71 @@ function settle<T>(value: T | Promise<T> | void): void {
     }
 }
 
-function wire(api: PlaygamaBridge): void {
-    const platform = api.platform;
+function wire(bridge: PlaygamaBridge): void {
+    const platform = bridge.platform;
     if (platform) {
         platformLanguage = platform.language || 'en';
         if (platform.isAudioEnabled === false) setPlatformMuted(true);
         if (platform.isPaused) setPlatformPaused(true);
-        const pauseEvent = api.EVENT_NAME?.PAUSE_STATE_CHANGED ?? 'pause_state_changed';
-        const audioEvent = api.EVENT_NAME?.AUDIO_STATE_CHANGED ?? 'audio_state_changed';
-        platform.on(pauseEvent, (isPaused) => setPlatformPaused(Boolean(isPaused)));
-        platform.on(audioEvent, (isEnabled) => setPlatformMuted(!isEnabled));
-    }
-    if (api.storage) {
-        const storage = api.storage;
-        useRemoteStore({
-            async get() {
-                const data = await storage.get([SAVE_KEY]);
-                return data?.[0] ?? null;
-            },
-            async set(value) {
-                await storage.set([SAVE_KEY], [JSON.stringify(value)]);
-            },
+        const pauseEvent = bridge.EVENT_NAME?.PAUSE_STATE_CHANGED ?? 'pause_state_changed';
+        const audioEvent = bridge.EVENT_NAME?.AUDIO_STATE_CHANGED ?? 'audio_state_changed';
+        platform.on(pauseEvent, (isPaused) => {
+            const paused = Boolean(isPaused);
+            setPlatformPaused(paused);
+            flushFromHostPause(paused);
         });
+        platform.on(audioEvent, (isEnabled) => setPlatformMuted(!isEnabled));
     }
 }
 
-/** Start the host bridge before Phaser. A missing or slow CDN still lets the game run. */
-export function initPlatform(): Promise<void> {
-    const api = bridge();
-    if (!api?.initialize) return Promise.resolve();
-    return new Promise((resolve) => {
-        let settled = false;
-        const finish = () => {
-            if (settled) return;
-            settled = true;
-            resolve();
-        };
-        const timer = window.setTimeout(finish, 4000);
-        Promise.resolve(api.initialize())
-            .then(() => {
-                if (settled) return;
-                ready = true;
-                wire(api);
-                window.clearTimeout(timer);
-                finish();
-            })
-            .catch(() => {
-                window.clearTimeout(timer);
-                finish();
-            });
+/** Send game_ready once. Safe to call again from scenes. */
+export function announceReady(): void {
+    document.getElementById('boot')?.remove();
+    if (window.__gameReadySent) return;
+    try {
+        window.bridge!.platform!.sendMessage('game_ready');
+        console.log('[bridge] game_ready sent', window.bridge!.platform!.id);
+        window.__gameReadySent = true;
+    } catch (err) {
+        console.warn('[bridge] game_ready failed', err);
+    }
+}
+
+/** Wait for inline (or local) Bridge init, then wire pause / audio. */
+export async function initPlatform(): Promise<void> {
+    const bridge = window.bridge;
+    if (!bridge) {
+        console.error('[bridge] SDK missing');
+        return;
+    }
+
+    // Prefer the inline index.html initialize() so we don't race a second call.
+    const pending = window.__bridgeReady
+        ? Promise.resolve(window.__bridgeReady)
+        : Promise.resolve(bridge.initialize()).catch((err) => {
+            console.warn('[bridge] initialize failed', err);
+        });
+
+    const initDone = pending.then(() => {
+        ready = true;
+        announceReady();
+        wire(bridge);
     });
+
+    await Promise.race([
+        initDone,
+        new Promise<void>((resolve) => window.setTimeout(resolve, INIT_TIMEOUT_MS)),
+    ]);
+
+    // If the race timed out before initialize settled, still wire what we can.
+    if (!ready) {
+        ready = true;
+        wire(bridge);
+    }
 }
 
 export function sendMessage(name: string, data?: Record<string, string>): void {
-    const platform = bridge()?.platform;
+    const platform = window.bridge?.platform;
     if (!ready || !platform) return;
     try {
         settle(platform.sendMessage(name, data));
@@ -111,15 +121,8 @@ export function sendMessage(name: string, data?: Record<string, string>): void {
     }
 }
 
-export function announceReady(): void {
-    document.getElementById('boot')?.remove();
-    if (announced) return;
-    announced = true;
-    sendMessage('game_ready');
-}
-
 export function showInterstitial(placement: string): void {
-    const show = bridge()?.advertisement?.showInterstitial;
+    const show = window.bridge?.advertisement?.showInterstitial;
     if (!ready || !show) return;
     try {
         settle(show(placement));

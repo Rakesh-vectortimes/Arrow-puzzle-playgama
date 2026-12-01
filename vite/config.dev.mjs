@@ -1,3 +1,4 @@
+import playgamaBridge from '@playgama/bridge/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -13,5 +14,8 @@ export default defineConfig({
     },
     server: {
         port: 8080
-    }
+    },
+    plugins: [
+        playgamaBridge({ mode: 'local' }),
+    ]
 });

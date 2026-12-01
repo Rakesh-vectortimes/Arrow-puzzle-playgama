@@ -1,6 +1,6 @@
 import { Input, Scene, type GameObjects } from 'phaser';
 import { playSfx, playTap } from '../audio';
-import { sendMessage, showInterstitial } from '../bridge';
+import { announceReady, sendMessage, showInterstitial } from '../bridge';
 import { BoardController, type SessionSnapshot } from '../board';
 import { paintBoard } from '../draw';
 import {
@@ -21,9 +21,10 @@ import {
 } from '../feel';
 import { allPoints, difficultyLabel, fetchLevel, totalLevels, type LevelData } from '../level';
 import { fitLayout, toCanvas, toWorld, type WorldLayout } from '../layout';
+import { applyClipMask, clearClipMask } from '../mask';
 import { progress } from '../progress';
 import { dp, layoutFrame, safeBottom, safeLeft, safeRight, safeTop } from '../screen';
-import { button, iconButton } from '../widgets';
+import { button, iconButton, uiText } from '../widgets';
 
 interface PlayData {
     levelId?: number;
@@ -97,6 +98,11 @@ export class PlayScene extends Scene {
         super('Play');
     }
 
+    /** Test / debug access to the live board controller. */
+    getBoard(): BoardController | null {
+        return this.controller;
+    }
+
     init(data: PlayData): void {
         this.levelId = data.levelId ?? 1;
         this.from = data.from ?? 'home';
@@ -134,6 +140,8 @@ export class PlayScene extends Scene {
     }
 
     create(): void {
+        // Safety net if Home was skipped or an earlier ready attempt failed (HMR / throw).
+        announceReady();
         this.cameras.main.setBackgroundColor(css(BOARD));
         this.input.addPointer(2);
         this.input.mouse?.disableContextMenu();
@@ -141,8 +149,8 @@ export class PlayScene extends Scene {
         this.vignetteG = this.add.graphics().setDepth(3);
         this.confettiG = this.add.graphics().setDepth(12);
         this.maskG = this.make.graphics({ x: 0, y: 0 });
-        this.boardG.setMask(this.maskG.createGeometryMask());
-        this.toastText = this.add.text(0, 0, '', {
+        applyClipMask(this.game.renderer.type, this.boardG, this.maskG);
+        this.toastText = uiText(this, 0, 0, '', {
             fontFamily: FONT,
             fontSize: `${dp(15)}px`,
             color: '#ffffff',
@@ -151,7 +159,7 @@ export class PlayScene extends Scene {
         }).setOrigin(0.5).setDepth(8).setVisible(false);
 
         const token = ++this.loadToken;
-        const loading = this.add.text(this.scale.width / 2, this.scale.height / 2, 'Loading level…', {
+        const loading = uiText(this, this.scale.width / 2, this.scale.height / 2, 'Loading level…', {
             fontFamily: FONT,
             fontSize: `${dp(18)}px`,
             color: css(INK),
@@ -214,7 +222,7 @@ export class PlayScene extends Scene {
             }
             if (token !== this.loadToken || !this.scene.isActive()) return;
             const message = error instanceof Error ? error.message : 'Could not load this level.';
-            this.add.text(this.scale.width / 2, this.scale.height / 2 - dp(24), message, {
+            uiText(this, this.scale.width / 2, this.scale.height / 2 - dp(24), message, {
                 fontFamily: FONT,
                 fontSize: `${dp(16)}px`,
                 color: css(HEART),
@@ -236,7 +244,7 @@ export class PlayScene extends Scene {
             console.error(error);
         }
         try {
-            this.boardG?.clearMask(true);
+            clearClipMask(this.boardG);
         } catch (error) {
             console.error(error);
         }
@@ -312,7 +320,7 @@ export class PlayScene extends Scene {
         const insetL = safeLeft();
         const insetR = safeRight();
         const edge = dp(frame.phone ? 10 : 16);
-        const icon = dp(frame.short ? 36 : frame.phone ? 40 : 44);
+        const icon = Math.max(dp(44), dp(frame.short ? 36 : frame.phone ? 40 : 44));
         const topY = safeTop() + edge + icon / 2;
         const back = iconButton(this, insetL + edge + icon / 2, topY, '←', () => this.leave(), icon);
         back.setData('ui', true);
@@ -344,14 +352,14 @@ export class PlayScene extends Scene {
         countG.lineStyle(Math.max(1, dp(1)), 0xe6e8f0, 1);
         countG.fillRoundedRect(countX, chipY - chipH / 2, chipW, chipH, chipH / 2);
         countG.strokeRoundedRect(countX, chipY - chipH / 2, chipW, chipH, chipH / 2);
-        this.countText = this.add.text(countX + chipW / 2, chipY, '', {
+        this.countText = uiText(this, countX + chipW / 2, chipY, '', {
             fontFamily: FONT,
             fontSize: `${dp(this.countCompact ? 13 : 14)}px`,
             color: css(INK),
             fontStyle: 'bold',
         }).setOrigin(0.5);
 
-        this.heartTexts = [0, 1, 2].map((index) => this.add.text(width / 2 + (index - 1) * heartGap, chipY, '♥', {
+        this.heartTexts = [0, 1, 2].map((index) => uiText(this, width / 2 + (index - 1) * heartGap, chipY, '♥', {
             fontFamily: FONT,
             fontSize: `${heartSize}px`,
             color: css(HEART),
@@ -359,7 +367,7 @@ export class PlayScene extends Scene {
 
         const diff = difficultyLabel(this.level.difficulty);
         const diffG = this.add.graphics();
-        const diffText = this.add.text(0, 0, '', {
+        const diffText = uiText(this, 0, 0, '', {
             fontFamily: FONT,
             fontSize: `${dp(diffW < dp(70) ? 12 : 14)}px`,
             color: css(INK),
@@ -373,14 +381,14 @@ export class PlayScene extends Scene {
             diffText.setText(diff).setPosition(diffX + diffW / 2, chipY);
         }
 
-        const title = this.add.text(width / 2, topY, `Level ${this.levelId}`, {
+        const title = uiText(this, width / 2, topY, `Level ${this.levelId}`, {
             fontFamily: FONT,
             fontSize: `${dp(frame.short ? 16 : frame.phone ? 18 : 22)}px`,
             color: css(INK),
             fontStyle: 'bold',
         }).setOrigin(0.5);
 
-        const footerBtnH = dp(frame.short ? 42 : 48);
+        const footerBtnH = Math.max(dp(44), dp(frame.short ? 42 : 48));
         const footerH = footerBtnH + dp(frame.short ? 14 : 24) + safeBottom();
         const maxBoard = Math.min(width - insetL - insetR - edge * 2, dp(frame.desktop ? 920 : 1040));
         this.boardX = Math.round((width - maxBoard) / 2);
@@ -411,7 +419,7 @@ export class PlayScene extends Scene {
         this.guidesBtn.setData('ui', true);
         this.guidesLabel = this.guidesBtn.getAt(1) as GameObjects.Text;
 
-        const zoomSize = dp(frame.short ? 36 : 42);
+        const zoomSize = Math.max(dp(44), dp(frame.short ? 36 : 42));
         const zoomX = this.boardX + this.boardW - dp(8) - zoomSize / 2;
         const zoomGap = zoomSize + dp(8);
         const zoomOutY = this.boardY + this.boardH - dp(8) - zoomSize / 2;
@@ -752,19 +760,19 @@ export class PlayScene extends Scene {
         pop.add(panel);
         const buttonW = cardW - u(48);
         if (this.dialog === 'win') {
-            pop.add(this.add.text(0, -cardH / 2 + u(40), `LEVEL ${this.levelId}`, {
+            pop.add(uiText(this, 0, -cardH / 2 + u(40), `LEVEL ${this.levelId}`, {
                 fontFamily: FONT,
                 fontSize: `${u(13)}px`,
                 color: css(MUTED),
                 fontStyle: 'bold',
             }).setOrigin(0.5));
-            pop.add(this.add.text(0, -cardH / 2 + u(76), 'Level Complete', {
+            pop.add(uiText(this, 0, -cardH / 2 + u(76), 'Level Complete', {
                 fontFamily: FONT,
                 fontSize: `${u(28)}px`,
                 color: css(INK),
                 fontStyle: 'bold',
             }).setOrigin(0.5));
-            pop.add(this.add.text(0, -cardH / 2 + u(128), [0, 1, 2].map((i) => (i < this.stars ? '★' : '☆')).join('   '), {
+            pop.add(uiText(this, 0, -cardH / 2 + u(128), [0, 1, 2].map((i) => (i < this.stars ? '★' : '☆')).join('   '), {
                 fontFamily: FONT,
                 fontSize: `${u(34)}px`,
                 color: css(STAR),
@@ -782,13 +790,13 @@ export class PlayScene extends Scene {
             levels.setData('ui', true);
             root.add([pop, next, levels]);
         } else {
-            pop.add(this.add.text(0, -cardH / 2 + u(52), 'Out of lives', {
+            pop.add(uiText(this, 0, -cardH / 2 + u(52), 'Out of lives', {
                 fontFamily: FONT,
                 fontSize: `${u(28)}px`,
                 color: css(INK),
                 fontStyle: 'bold',
             }).setOrigin(0.5));
-            pop.add(this.add.text(0, -cardH / 2 + u(112), 'A moving arrow hit another line.\nTry a different order — you get\n3 lives each attempt.', {
+            pop.add(uiText(this, 0, -cardH / 2 + u(112), 'A moving arrow hit another line.\nTry a different order — you get\n3 lives each attempt.', {
                 fontFamily: FONT,
                 fontSize: `${u(15)}px`,
                 color: css(MUTED),

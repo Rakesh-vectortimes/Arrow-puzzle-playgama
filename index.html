@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-    <script src="https://bridge.playgama.com/v2/stable/playgama-bridge.js"></script>
+    <script src="./playgama-bridge.js"></script>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -14,6 +14,39 @@
     <div id="app">
         <div id="game-container"></div>
     </div>
+    <!-- Inline init: Playgama's archive check only sees initialize() here. Do not load assets from this script. -->
+    <script>
+        (function () {
+            function sendReady() {
+                if (window.__gameReadySent) return;
+                try {
+                    bridge.platform.sendMessage('game_ready');
+                    console.log('[bridge] game_ready sent', bridge.platform.id);
+                    window.__gameReadySent = true;
+                } catch (err) {
+                    console.warn('[bridge] game_ready failed', err);
+                }
+            }
+
+            if (typeof bridge === 'undefined') {
+                console.error('[bridge] SDK missing');
+                window.__bridgeReady = Promise.resolve();
+                return;
+            }
+
+            window.__bridgeReady = Promise.resolve(bridge.initialize())
+                .catch(function (err) {
+                    console.warn('[bridge] initialize failed', err);
+                })
+                .then(function () {
+                    sendReady();
+                });
+
+            setTimeout(function () {
+                sendReady();
+            }, 3000);
+        })();
+    </script>
     <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

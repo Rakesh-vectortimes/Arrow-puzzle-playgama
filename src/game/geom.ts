@@ -76,6 +76,108 @@ export function circleHitsPolyline(center: Vec, radius: number, points: Vec[]): 
     return minDistanceToPolyline(center, points) <= radius;
 }
 
+export function aabbIntersects(
+    a: Rect,
+    b: Rect,
+): boolean {
+    return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+}
+
+/** Axis-aligned bounds of a ray segment S→S+D·maxT expanded by radius. */
+export function rayCorridorBounds(S: Vec, D: Vec, maxT: number, radius: number): Rect {
+    const ex = S.x + D.x * maxT;
+    const ey = S.y + D.y * maxT;
+    return {
+        left: Math.min(S.x, ex) - radius,
+        right: Math.max(S.x, ex) + radius,
+        top: Math.min(S.y, ey) - radius,
+        bottom: Math.max(S.y, ey) + radius,
+    };
+}
+
+/**
+ * Earliest t in (0, maxT] where S + t·D comes within radius R of segment AB.
+ * D should be unit-length. Returns null if no hit in range.
+ */
+export function rayHitsThickSegment(
+    S: Vec,
+    D: Vec,
+    maxT: number,
+    A: Vec,
+    B: Vec,
+    R: number,
+): number | null {
+    if (maxT <= 1e-9 || R < 0) return null;
+    const R2 = R * R;
+    let best: number | null = null;
+
+    const consider = (t: number): void => {
+        if (!(t > 1e-8 && t <= maxT + 1e-9)) return;
+        if (best !== null && t >= best) return;
+        const px = S.x + D.x * t;
+        const py = S.y + D.y * t;
+        if (distancePointToSegment({ x: px, y: py }, A, B) <= R + 1e-6) best = t;
+    };
+
+    const hitSphere = (C: Vec): void => {
+        const ox = S.x - C.x;
+        const oy = S.y - C.y;
+        const a = D.x * D.x + D.y * D.y;
+        if (a < 1e-12) return;
+        const b = 2 * (ox * D.x + oy * D.y);
+        const c = ox * ox + oy * oy - R2;
+        const disc = b * b - 4 * a * c;
+        if (disc < 0) return;
+        const sqrt = Math.sqrt(disc);
+        const inv = 1 / (2 * a);
+        consider((-b - sqrt) * inv);
+        consider((-b + sqrt) * inv);
+    };
+    hitSphere(A);
+    hitSphere(B);
+
+    const abx = B.x - A.x;
+    const aby = B.y - A.y;
+    const abLen2 = abx * abx + aby * aby;
+    if (abLen2 > 1e-12) {
+        const abLen = Math.sqrt(abLen2);
+        const crossD = D.x * aby - D.y * abx;
+        const crossO = (S.x - A.x) * aby - (S.y - A.y) * abx;
+        if (Math.abs(crossD) > 1e-12) {
+            for (const sign of [1, -1]) {
+                const t = (sign * R * abLen - crossO) / crossD;
+                if (!(t > 1e-8 && t <= maxT + 1e-9)) continue;
+                const px = S.x + D.x * t - A.x;
+                const py = S.y + D.y * t - A.y;
+                const u = (px * abx + py * aby) / abLen2;
+                if (u > 0 && u < 1) consider(t);
+            }
+        }
+    }
+
+    return best;
+}
+
+/** Earliest t in (0, maxT] where the ray comes within R of any polyline segment. */
+export function rayHitsThickPolyline(
+    S: Vec,
+    D: Vec,
+    maxT: number,
+    points: Vec[],
+    R: number,
+): number | null {
+    if (points.length < 2) {
+        if (points.length === 1) return rayHitsThickSegment(S, D, maxT, points[0], points[0], R);
+        return null;
+    }
+    let best: number | null = null;
+    for (let i = 0; i < points.length - 1; i++) {
+        const t = rayHitsThickSegment(S, D, maxT, points[i], points[i + 1], R);
+        if (t !== null && (best === null || t < best)) best = t;
+    }
+    return best;
+}
+
 export function rayDistanceToRectEdge(from: Vec, direction: Vec, rect: Rect): number {
     let best = Number.POSITIVE_INFINITY;
     if (direction.x > 1e-6) best = Math.min(best, (rect.right - from.x) / direction.x);

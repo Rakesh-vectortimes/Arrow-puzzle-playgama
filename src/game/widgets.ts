@@ -1,10 +1,26 @@
-import { Geom, type GameObjects, type Scene } from 'phaser';
+import { Geom, type GameObjects, type Scene, type Types } from 'phaser';
 import { playSfx } from './audio';
 import { BLUE, FONT, INK, SHELL_MUTED, WHITE, css } from './feel';
-import { dp, safeBottom, safeLeft, safeRight } from './screen';
+import { dp, pixelRatio, safeBottom, safeLeft, safeRight } from './screen';
 
 export function navHeight(): number {
     return dp(64) + safeBottom();
+}
+
+/** Crisp Phaser text at the current device pixel ratio. */
+export function uiText(
+    scene: Scene,
+    x: number,
+    y: number,
+    text: string,
+    style: Types.GameObjects.Text.TextStyle = {},
+): GameObjects.Text {
+    const label = scene.add.text(x, y, text, {
+        fontFamily: FONT,
+        ...style,
+        resolution: style.resolution ?? pixelRatio(),
+    });
+    return label;
 }
 
 export function button(
@@ -34,7 +50,7 @@ export function button(
         g.lineStyle(2, options.border, 1);
         g.strokeRoundedRect(-w / 2 + 1, -h / 2 + 1, w - 2, h - 2, h / 2);
     }
-    const title = scene.add.text(0, options.subtitle ? dp(-9) : 0, label, {
+    const title = uiText(scene, 0, options.subtitle ? dp(-9) : 0, label, {
         fontFamily: FONT,
         fontSize: `${dp(options.fontSize ?? 18)}px`,
         color: text,
@@ -42,7 +58,7 @@ export function button(
     }).setOrigin(0.5);
     c.add([g, title]);
     if (options.subtitle) {
-        const subtitle = scene.add.text(0, dp(14), options.subtitle, {
+        const subtitle = uiText(scene, 0, dp(14), options.subtitle, {
             fontFamily: FONT,
             fontSize: `${dp(13)}px`,
             color: text,
@@ -75,7 +91,7 @@ export function iconButton(
     g.fillCircle(0, 0, size / 2);
     g.lineStyle(2, 0xe6e8f0, 1);
     g.strokeCircle(0, 0, size / 2 - 1);
-    const text = scene.add.text(0, 0, label, {
+    const text = uiText(scene, 0, 0, label, {
         fontFamily: FONT,
         fontSize: `${dp(18)}px`,
         color: css(INK),
@@ -123,12 +139,12 @@ export function navBar(
         const innerW = Math.max(dp(80), width - insetL - insetR);
         const x = insetL + (index + 0.5) * (innerW / 2);
         const y = height - inset - dp(32);
-        const glyph = scene.add.text(x, y - dp(10), item.glyph, {
+        const glyph = uiText(scene, x, y - dp(10), item.glyph, {
             fontFamily: FONT,
             fontSize: `${dp(18)}px`,
             color,
         }).setOrigin(0.5);
-        const label = scene.add.text(x, y + dp(12), item.label, {
+        const label = uiText(scene, x, y + dp(12), item.label, {
             fontFamily: FONT,
             fontSize: `${dp(12)}px`,
             color,

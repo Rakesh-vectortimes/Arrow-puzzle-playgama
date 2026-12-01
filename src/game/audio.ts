@@ -39,6 +39,14 @@ export function setPlatformPaused(paused: boolean): void {
     applyHostAudio();
 }
 
+export function isPlatformPaused(): boolean {
+    return platformPaused || document.hidden;
+}
+
+export function isPlatformMuted(): boolean {
+    return platformMuted || document.hidden;
+}
+
 export function playSfx(key: string, volume = 1, rate?: number): void {
     if (!progress.soundEnabled || platformMuted || !manager) return;
     try {

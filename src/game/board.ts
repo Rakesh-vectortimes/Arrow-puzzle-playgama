@@ -190,6 +190,32 @@ export class BoardController {
         return 'started';
     }
 
+    /** Resolve a tap without tweens — used by the offline solver / unit tests. */
+    resolveTapInstant(lineId: string): 'ignored' | 'cleared' | 'blocked' {
+        if (this.state !== 'playing') return 'ignored';
+        const line = this.lineById(lineId);
+        if (!line || !line.isClickable) return 'ignored';
+        const hit = firstBlockAlongPath(line, this.lines);
+        if (!hit) {
+            line.consumed = line.originLength;
+            line.motion = 'completed';
+            if (this.lines.every((entry) => entry.isCompleted)) {
+                this.state = 'won';
+                this.feedback?.win?.();
+            }
+            this.onProgress?.();
+            this.emit();
+            return 'cleared';
+        }
+        line.blocked = true;
+        line.blockerId = hit.blockerId;
+        line.consumed = 0;
+        line.motion = 'idle';
+        this.onImpact(line);
+        this.emit();
+        return 'blocked';
+    }
+
     tick(dt: number): void {
         if (this.state !== 'playing') return;
         let left = Math.max(0, Math.min(0.05, dt));
